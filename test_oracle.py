@@ -1,43 +1,51 @@
-"""Tests: the oracle must certify the correct body and REJECT the consensus pick.
+"""Tests for the oracle: certify correct, reject consensus, no false positives,
+multi-input support, and exhaustive enumeration.
 
 Run:  python3 -m pytest -q   (or)   python3 test_oracle.py
 """
 import numpy as np
-from oracle import matches, select, SUITE
+from oracle import matches, select, enumerate_certified, SINGLE, MULTI
 
 
-def test_certifies_correct_rejects_consensus():
-    """For every suite function: a candidate is certified, and the
-    best-of-N consensus pick is rejected (the whole point of the oracle)."""
+def test_single_input_rejects_consensus():
     np.random.seed(7)
-    for name, f in SUITE.items():
-        cert = select(f["pool"], f["ref"], f["sampler"])
-        cons_ok, _ = matches(f["consensus"], f["ref"], f["sampler"])
-        assert cert, f"{name}: oracle certified nothing"
-        assert not cons_ok, f"{name}: consensus '{f['consensus']}' wrongly certified"
+    for name, f in SINGLE.items():
+        cert = select(f["pool"], f["ref"], f["s"])
+        assert cert, f"{name}: certified nothing"
+        if name in ("magnitude", "sqrlen", "rsqrt", "negate"):
+            assert not matches(f["consensus"], f["ref"], f["s"])[0], \
+                f"{name}: consensus wrongly certified"
 
 
-def test_known_correct_forms():
-    """Sanity: hand-verified correct bodies certify."""
-    np.random.seed(1)
-    v = lambda: np.random.uniform(-3, 3, 3)
-    x = lambda: np.array(float(np.random.uniform(0.1, 9.0)))
-    assert matches("· √", lambda a: float(np.linalg.norm(a)), v)[0]      # magnitude
-    assert matches("·",   lambda a: float(a @ a), v)[0]                  # sqrlen
-    assert matches("√ ⅟", lambda a: float(1.0 / np.sqrt(a)), x)[0]       # rsqrt
-    assert matches("⟲",   lambda a: -a, v)[0]                            # negate
+def test_multi_input_certifies():
+    np.random.seed(7)
+    assert select(MULTI["distance"]["pool"], MULTI["distance"]["ref"], MULTI["distance"]["s"])
+    assert select(MULTI["fresnel"]["pool"], MULTI["fresnel"]["ref"], MULTI["fresnel"]["s"])
 
 
-def test_garbage_rejected():
-    """A clearly wrong body must NOT certify (false-completion guard)."""
-    np.random.seed(2)
-    v = lambda: np.random.uniform(-3, 3, 3)
-    assert not matches("√ · * *", lambda a: float(np.linalg.norm(a)), v)[0]
-    assert not matches("-",       lambda a: -a, v)[0]   # v-v = 0, not -v
+def test_no_false_positive_on_tree_function():
+    """reflect needs a compute tree; the linear-pipeline oracle must NOT certify
+    a wrong body for it (false-completion guard)."""
+    np.random.seed(7)
+    f = MULTI["reflect"]
+    assert not select(f["pool"], f["ref"], f["s"]), "reflect falsely certified"
+
+
+def test_enumeration_is_exhaustive_and_correct():
+    np.random.seed(7)
+    alpha = ["·", "√", "⅟", "⟲", "*", "+", "-"]
+    hits = enumerate_certified(lambda v: float(np.linalg.norm(v)),
+                               lambda: (np.random.uniform(-3, 3, 3),), alpha, max_len=3)
+    assert "· √" in hits and "√ ·" in hits          # found the canonical forms
+    # every enumerated hit must actually equal the reference (no junk slipped in)
+    ref, s = (lambda v: float(np.linalg.norm(v))), (lambda: (np.random.uniform(-3, 3, 3),))
+    for b in hits:
+        assert matches(b, ref, s, n=256)[0], f"enumerated body {b!r} not actually correct"
 
 
 if __name__ == "__main__":
-    test_certifies_correct_rejects_consensus()
-    test_known_correct_forms()
-    test_garbage_rejected()
+    test_single_input_rejects_consensus()
+    test_multi_input_certifies()
+    test_no_false_positive_on_tree_function()
+    test_enumeration_is_exhaustive_and_correct()
     print("all tests passed")

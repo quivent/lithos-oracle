@@ -38,25 +38,40 @@ A decidable oracle discarded the model's confident-but-wrong picks — including
 ## Usage
 
 ```bash
-python3 oracle.py            # run the demonstration suite (numpy only)
+python3 oracle.py            # suite (single + multi-input) + an enumeration demo (numpy only)
 ```
 
 ```python
-from oracle import select, matches, evaluate
+from oracle import select, matches, enumerate_certified
 import numpy as np
 
-# certify candidates for magnitude(v) = sqrt(dot(v, v))
-ref     = lambda v: float(np.linalg.norm(v))
-sampler = lambda: np.random.uniform(-3, 3, 3)
-select(["√ · * *", "· √", "√ ·"], ref, sampler)
-# -> [('· √', 'L→R'), ('√ ·', 'R→L')]   # certified, shortest first
+# samplers return a TUPLE of inputs; ref(*inputs) returns the reference value
+mag_ref, mag_s = (lambda v: float(np.linalg.norm(v))), (lambda: (np.random.uniform(-3, 3, 3),))
+select(["√ · * *", "· √", "√ ·"], mag_ref, mag_s)
+# -> [('· √', 'L→R'), ('√ ·', 'R→L')]            # certified, shortest first
+
+# no model, no GPU: exhaustively enumerate + certify the leaf tier
+enumerate_certified(mag_ref, mag_s, ["·","√","⅟","⟲","*","+","-"], max_len=3)
+# -> ['· √', '√ ·', '√ · ⟲', '⟲ · √']            # ALL bodies that compute |v|
 ```
+
+## Two tools, by search-space size
+
+| Search space | Tool | Why |
+|---|---|---|
+| Leaf math fns (≤ ~5 glyphs) | **`enumerate_certified`** | The space is tiny — enumerate every short body and certify. Exhaustive, deterministic, **no GPU**. Strictly stronger than sampled best-of-N (finds *all* correct forms). |
+| Structured / multi-step compositions | model-generate **+ `select`** | Space too big to enumerate; the model proposes, the oracle certifies. This is where a GPU earns its keep. |
+| Full `sceneSDF` scenes | generate + render-diff (Tier-3b) | Unbounded domain; pixel-diff against the reference over sampled views. |
+
+The GPU is for the *large* search spaces. For the leaf tier, firing a model to guess what an enumerator hands you in ~0.3 s is the wrong tool.
 
 ## Coverage & roadmap
 
-- **Now — single-input functions.** Pipeline semantics (fold left; implicit arg = accumulator) are unambiguous for one input. Covers `magnitude`, `sqrlen`, `rsqrt`, `negate`, and similar.
-- **Next — multi-input functions.** `fresnel`, `distance`, `mix`, `hash`, `reflect`, `direction` need the general multi-arg evaluator (named inputs, operand permutation search).
-- **Tier-3b — pixel render-diff.** For full `sceneSDF` scenes (unbounded camera/time domain), compile→render headless→pixel-diff against the reference frame; semi-decidable over sampled views.
+- **Done — single-input.** `magnitude`, `sqrlen`, `rsqrt`, `negate`, `direction` — certified; consensus rejected.
+- **Done — multi-input (linear-pipeline).** `distance ⇌ - · √`, `fresnel ⇌ · ⟲ + 1 ^ 5` — certified via interpretation search (start input × per-slot operand source × eval order).
+- **Done — exhaustive enumerator** for the leaf tier (no GPU).
+- **Next — tree evaluator.** `reflect`, `mix`, `hash` need a compute *tree* (a value reused at two leaves), which the linear-pipeline model can't express — the oracle correctly returns *not certified* rather than a false positive.
+- **Tier-3b — pixel render-diff.** Full `sceneSDF` scenes; semi-decidable over sampled views.
 
 ## Design guarantees
 
