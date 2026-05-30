@@ -3,3 +3,4 @@
 !gpu_emit.py
 !probe.cu
 !climb.py
+!hash_climb.py
