@@ -22,18 +22,28 @@ Per the *Oracle-Bounded Execution Protocol* — agent reliability is bounded by 
 
 The unresolved evaluation-order question is handled **empirically**: try both token orders (L→R and R→L) and accept on *any* exact match. The oracle thus *resolves the spec ambiguity per function* instead of waiting on a spec decision.
 
+## What "certified" means
+
+Because Lithos's evaluation order and implicit-argument attachment are spec-*unresolved*, the oracle does not certify "correct under the canonical semantics" (there isn't one yet). It certifies the well-defined thing:
+
+> **There exists a single evaluation interpretation — (token order) × (prefix parse) × (input→leaf assignment) — under which the body equals the reference on every sampled input.** The oracle reports that witnessing interpretation.
+
+Soundness rests on two facts: **every token must be used** (so a body can't certify for the wrong function by dropping operators), and **one fixed interpretation must hold across all 192 samples** (so a one-sample fluke can't pass). When the spec fixes the semantics, narrow the search to that one interpretation — the machinery is unchanged.
+
 ## Result
 
-Run against best-of-N candidate pools, the oracle **overturns consensus 4/4**:
+Run against best-of-N candidate pools:
 
-| Function | Best-of-N consensus | Oracle verdict | Certified |
-|----------|---------------------|----------------|-----------|
-| `magnitude` | `√ · * *` | **REJECTED** | `· √` |
-| `sqrlen` | `√ · * *` | **REJECTED** | `·` |
-| `rsqrt` | `⅟ √ ·` *(78/96 consensus)* | **REJECTED** | `√ ⅟` |
-| `negate` | `-` | **REJECTED** | `⟲` |
+| Function | Best-of-N consensus | Verdict | Oracle's certified form |
+|----------|---------------------|---------|--------------------------|
+| `magnitude` | `√ · * *` | **rejected** (no valid interpretation) | `· √` |
+| `sqrlen` | `√ · * *` | **rejected** | `·` |
+| `negate` | `-` (i.e. `v−v=0`) | **rejected** | `⟲` |
+| `rsqrt` | `⅟ √ ·` | *certified* — it parses as `·(√x, ⅟x) = √x/x = 1/√x` | `√ ⅟` |
 
-A decidable oracle discarded the model's confident-but-wrong picks — including the 78/96-consensus `rsqrt` — and certified the correct Lithos. See [RESULTS.md](RESULTS.md).
+The lesson: **consensus is unreliable, not uniformly wrong** — for `magnitude`/`sqrlen`/`negate` the top pick is genuinely wrong and the oracle rejects it; for `rsqrt` the consensus pick happens to be a valid form, which the oracle proves by exhibiting the interpretation. Only the oracle tells you which is which. See [RESULTS.md](RESULTS.md).
+
+Multi-input and tree-structured functions certify too: `distance ⇌ - · √`, `fresnel ⇌ · ⟲ + 1 ^ 5`, `reflect ⇌ - * * 2 ·` (leaf − subtree), `mix ⇌ + * -` (an input reused).
 
 ## Usage
 
